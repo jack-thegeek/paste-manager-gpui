@@ -66,6 +66,8 @@
 
 ## 进度日志
 
+- 2026-11-30 重做面板 UI：520×700、20px 圆角；标题行（标题 + 条数徽标 + 主题/清空/关闭）、大号搜索框、胶囊分段筛选（选中实心 primary）；列表改为 68px 卡片行（左选中竖条、圆角 hover、正文 14px + 时间 12px、缩略图 76×44）；页脚改为 kbd 胶囊提示；空态有副标题。验证：X11 后端实例截图（浅色/深色/含图片行），`cargo build --release` 通过，AppImage 在 Wayland 下启动、托盘注册正常。
+
 - 2026-11-30 移除“点击/Enter 自动粘贴”：删掉 `send_ctrl_v`、`PASTE_DELAY_MS`，`paste()` 改名 `copy_and_close()`（只写剪贴板 + 关窗）。验证：`cargo build` 通过（debug + release），全文无 `xdotool key ctrl+v` 调用。
 
 - 2026-11-30 系统托盘：新增 `ksni` 依赖，`spawn_tray` 注册 StatusNotifierItem（图标取 `appimage/paste-manager-gpui.png` 缩到 64px 转 ARGB32），菜单项「打开面板 / 清空历史 / 退出」通过同一个 mpsc 命令通道驱动；主循环新增 `clear` / `quit` 命令。验证：AppImage 实例以 `org.kde.StatusNotifierItem-<pid>-1` 出现在 `org.kde.StatusNotifierWatcher`，Title/Menu/IconPixmap 可查，`dbusmenu.GetLayout` 返回三项；用临时库经 socket 发 `clear`（4 条 → 0）与 `quit`（进程退出）确认命令通道生效。

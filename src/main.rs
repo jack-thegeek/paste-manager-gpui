@@ -24,8 +24,8 @@ actions!([
     ToggleTheme
 ]);
 
-const PANEL_W: f32 = 380.0;
-const PANEL_H: f32 = 520.0;
+const PANEL_W: f32 = 520.0;
+const PANEL_H: f32 = 700.0;
 
 fn bind_keys(cx: &mut App) {
     const INPUT: Option<&str> = Some("Input");

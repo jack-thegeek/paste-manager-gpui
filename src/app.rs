@@ -11,7 +11,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, Image,
+    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Image,
     ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle,
     WeakEntity, Window, div, img, px, uniform_list,
@@ -436,54 +436,85 @@ impl ClipboardView {
 
     /* ----------------------------- render ---------------------------- */
 
-    fn header(&self, cx: &mut Context<Self>) -> Div {
-        let mut tabs = div().flex().flex_row().items_center().gap_1();
+    fn header(&self, count: usize, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let (primary, primary_fg) = (theme.primary, theme.primary_foreground);
+        let (muted, fg, border) = (theme.muted_foreground, theme.foreground, theme.border);
+
+        // Segmented control: a tinted track with a solid pill for the active tab.
+        let mut tabs = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .p_1()
+            .rounded(px(12.))
+            .bg(muted.opacity(0.10));
         for (i, f) in [Filter::All, Filter::Text, Filter::Image, Filter::Pinned]
             .into_iter()
             .enumerate()
         {
-            let mut b = Button::new(("filter", i)).small().label(f.label());
-            b = if f == self.filter { b.primary() } else { b.ghost() };
-            tabs = tabs.child(b.on_click(cx.listener(move |this, _, _, cx| {
-                this.filter = f;
-                this.selected = 0;
-                cx.notify();
-            })));
+            let active = f == self.filter;
+            tabs = tabs.child(
+                div()
+                    .id(("tab", i))
+                    .px_3()
+                    .py(px(5.))
+                    .rounded(px(9.))
+                    .text_sm()
+                    .when(active, move |d| d.bg(primary).text_color(primary_fg))
+                    .when(!active, move |d| {
+                        d.text_color(muted).hover(move |d| d.text_color(fg))
+                    })
+                    .child(f.label())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.filter = f;
+                        this.selected = 0;
+                        cx.notify();
+                    })),
+            );
         }
 
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_2()
+            .gap_3()
+            .px_4()
+            .pt_4()
+            .pb_3()
             .border_b_1()
-            .border_color(cx.theme().border)
+            .border_color(border)
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.search).small()))
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("粘贴板"),
+                    )
+                    .child(
+                        div()
+                            .px_2()
+                            .py(px(1.))
+                            .rounded_full()
+                            .bg(muted.opacity(0.12))
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format!("{count}")),
+                    )
+                    .child(div().flex_1())
                     .child(
                         Button::new("theme")
-                            .small()
                             .ghost()
                             .label(if cx.theme().mode.is_dark() { "亮色" } else { "暗色" })
                             .on_click(cx.listener(|_, _, _, cx| toggle_theme(cx))),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(tabs)
-                    .child(div().flex_1())
+                    )
                     .child(
                         Button::new("clear")
-                            .small()
                             .ghost()
                             .label("清空")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -492,19 +523,56 @@ impl ClipboardView {
                                     m.reload(cx);
                                 });
                             })),
+                    )
+                    .child(
+                        Button::new("close")
+                            .ghost()
+                            .label("×")
+                            .on_click(cx.listener(|_, _, window, _| window.remove_window())),
                     ),
             )
+            .child(Input::new(&self.search).large())
+            .child(div().flex().flex_row().items_center().child(tabs))
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let (muted, border) = (theme.muted_foreground, theme.border);
+        let hint = |key: &'static str, what: &'static str| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(6.))
+                        .bg(muted.opacity(0.14))
+                        .text_xs()
+                        .text_color(muted)
+                        .child(key),
+                )
+                .child(div().text_xs().text_color(muted).child(what))
+        };
+
         div()
-            .px_2()
-            .py_1p5()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_x_3()
+            .gap_y_1()
+            .px_4()
+            .py_3()
             .border_t_1()
-            .border_color(cx.theme().border)
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .child("↑↓ 选择 · ←→ 分类 · / 搜索 · Enter 粘贴 · Del 删除 · Esc 关闭")
+            .border_color(border)
+            .child(hint("↑↓", "选择"))
+            .child(hint("Enter", "复制并关闭"))
+            .child(hint("/", "搜索"))
+            .child(hint("Del", "删除"))
+            .child(hint("Esc", "关闭"))
     }
 }
 
@@ -526,23 +594,32 @@ fn render_row(
     cx: &mut App,
 ) -> impl IntoElement {
     let theme = cx.theme();
-    let (active, hover, border) = (theme.list_active, theme.list_hover, theme.border);
-    let muted = theme.muted_foreground;
-    let primary = theme.primary;
-    let danger = theme.danger;
-    let pin_color = if item.pinned { primary } else { muted };
+    let (active, hover, border, muted, primary, danger) = (
+        theme.list_active,
+        theme.list_hover,
+        theme.border,
+        theme.muted_foreground,
+        theme.primary,
+        theme.danger,
+    );
+    let pin_color = if item.pinned {
+        primary
+    } else {
+        muted.opacity(0.55)
+    };
     let time = hhmm(item.ts);
     let id = item.id;
     let pinned = item.pinned;
 
     let pin = div()
         .id(("pin", row))
-        .w(px(20.))
-        .h_full()
+        .w(px(24.))
+        .h(px(28.))
         .flex()
         .items_center()
         .justify_center()
-        .text_sm()
+        .rounded(px(8.))
+        .text_base()
         .text_color(pin_color)
         .child(if pinned { "★" } else { "☆" })
         .hover(move |d| d.text_color(primary))
@@ -557,24 +634,26 @@ fn render_row(
         .flex()
         .flex_col()
         .justify_center()
-        .gap_0p5();
+        .gap_1();
     if item.kind == Kind::Image {
         let png = model.read(cx).store.blob(id);
         if let Some(png) = png {
             let image = Image::from_bytes(ImageFormat::Png, png);
             content = content.child(
                 div()
-                    .h(px(38.))
-                    .w(px(64.))
+                    .h(px(44.))
+                    .w(px(76.))
                     .overflow_hidden()
-                    .rounded_md()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(border)
                     .child(img(Arc::new(image)).size_full()),
             );
         } else {
-            content = content.child(div().text_sm().child("[图片]"));
+            content = content.child(div().text_base().child("[图片]"));
         }
     } else {
-        content = content.child(div().truncate().text_sm().child(item.preview.clone()));
+        content = content.child(div().truncate().text_base().child(item.preview.clone()));
     }
     content = content.child(div().text_xs().text_color(muted).child(time));
 
@@ -592,15 +671,16 @@ fn render_row(
 
     let del = div()
         .id(("del", row))
-        .w(px(20.))
-        .h_full()
+        .w(px(28.))
+        .h(px(28.))
         .flex()
         .items_center()
         .justify_center()
-        .text_sm()
+        .rounded(px(8.))
+        .text_base()
         .text_color(muted)
         .child("×")
-        .hover(move |d| d.text_color(danger))
+        .hover(move |d| d.bg(danger.opacity(0.12)).text_color(danger))
         .on_click({
             let this = this.clone();
             move |_, _, cx| this.update(cx, |this, cx| this.delete(id, cx))
@@ -608,17 +688,23 @@ fn render_row(
 
     div()
         .id(("row", row))
+        .w_full()
         .flex()
         .flex_row()
         .items_center()
-        .gap_2()
-        .h(px(56.))
-        .w_full()
-        .px_2()
-        .border_b_1()
-        .border_color(border)
+        .gap_3()
+        .h(px(68.))
+        .px_3()
+        .rounded(px(12.))
         .when(selected, |d| d.bg(active))
         .when(!selected, move |d| d.hover(move |d| d.bg(hover)))
+        .child(
+            div()
+                .w(px(3.))
+                .h(px(26.))
+                .rounded_full()
+                .when(selected, move |d| d.bg(primary)),
+        )
         .child(pin)
         .child(content)
         .child(del)
@@ -628,7 +714,8 @@ impl Render for ClipboardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.clamp(cx);
         let visible = self.visible(cx);
-        let has_items = !visible.is_empty();
+        let count = visible.len();
+        let has_items = count > 0;
         let selected = self.selected;
         let this = cx.entity();
         let model = self.model.clone();
@@ -643,7 +730,7 @@ impl Render for ClipboardView {
             theme.muted_foreground,
         );
 
-        let header = self.header(cx);
+        let header = self.header(count, cx);
         let footer = self.footer(cx);
 
         div()
@@ -652,10 +739,9 @@ impl Render for ClipboardView {
             .size_full()
             .bg(bg)
             .text_color(fg)
-            .text_sm()
             .border_1()
             .border_color(border)
-            .rounded_md()
+            .rounded(px(20.))
             .overflow_hidden()
             .track_focus(&focus)
             .on_action(cx.listener(Self::on_select_next))
@@ -679,6 +765,10 @@ impl Render for ClipboardView {
             .child(
                 div()
                     .flex_1()
+                    .flex()
+                    .flex_col()
+                    .px_2()
+                    .py_2()
                     .overflow_hidden()
                     .when(has_items, |d| {
                         d.child(
@@ -697,9 +787,16 @@ impl Render for ClipboardView {
                         )
                     })
                     .when(!has_items, |d| {
-                        d.flex().items_center().justify_center().child(
-                            div().text_sm().text_color(muted).child("暂无记录"),
-                        )
+                        d.items_center()
+                            .justify_center()
+                            .gap_1()
+                            .child(div().text_base().text_color(muted).child("暂无记录"))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(muted.opacity(0.7))
+                                    .child("复制文本或图片后会自动出现在这里"),
+                            )
                     }),
             )
             .child(footer)
