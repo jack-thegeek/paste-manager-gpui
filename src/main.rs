@@ -30,18 +30,21 @@ const PANEL_H: f32 = 700.0;
 
 fn bind_keys(cx: &mut App) {
     const INPUT: Option<&str> = Some("Input");
+    // Text keys (backspace, delete, p, /, …) belong to the search box while it
+    // is focused; the panel shortcuts only apply outside of it.
+    const PANEL: Option<&str> = Some("!Input");
     cx.bind_keys([
-        KeyBinding::new("up", SelectPrev, None),
-        KeyBinding::new("down", SelectNext, None),
-        KeyBinding::new("enter", Confirm, None),
-        KeyBinding::new("escape", ClosePanel, None),
-        KeyBinding::new("p", TogglePin, None),
-        KeyBinding::new("delete", DeleteItem, None),
-        KeyBinding::new("backspace", DeleteItem, None),
-        KeyBinding::new("ctrl-c", CopyItem, None),
-        KeyBinding::new("left", FilterPrev, None),
-        KeyBinding::new("right", FilterNext, None),
-        KeyBinding::new("/", FocusSearch, None),
+        KeyBinding::new("up", SelectPrev, PANEL),
+        KeyBinding::new("down", SelectNext, PANEL),
+        KeyBinding::new("enter", Confirm, PANEL),
+        KeyBinding::new("escape", ClosePanel, PANEL),
+        KeyBinding::new("p", TogglePin, PANEL),
+        KeyBinding::new("delete", DeleteItem, PANEL),
+        KeyBinding::new("backspace", DeleteItem, PANEL),
+        KeyBinding::new("ctrl-c", CopyItem, PANEL),
+        KeyBinding::new("left", FilterPrev, PANEL),
+        KeyBinding::new("right", FilterNext, PANEL),
+        KeyBinding::new("/", FocusSearch, PANEL),
         // While the search box is focused, arrows / Enter / Esc still drive the
         // panel; typing everything else goes to the input as usual.
         KeyBinding::new("up", SelectPrev, INPUT),
@@ -49,6 +52,20 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Confirm, INPUT),
         KeyBinding::new("escape", ClosePanel, INPUT),
     ]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn panel_shortcuts_skip_the_search_box() {
+        let predicate = KeyBindingContextPredicate::parse("!Input").unwrap();
+        let panel = KeyContext::parse("Panel").unwrap();
+        let input = KeyContext::parse("Input").unwrap();
+        assert_eq!(predicate.depth_of(&[panel.clone(), input]), None);
+        assert!(predicate.depth_of(&[panel]).is_some());
+    }
 }
 
 /* --------------------------- window geometry --------------------------- */

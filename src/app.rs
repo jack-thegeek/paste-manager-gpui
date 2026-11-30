@@ -856,6 +856,7 @@ impl Render for ClipboardView {
             .border_color(border)
             .rounded(px(20.))
             .overflow_hidden()
+            .key_context("Panel")
             .track_focus(&focus)
             .on_action(cx.listener(Self::on_select_next))
             .on_action(cx.listener(Self::on_select_prev))
