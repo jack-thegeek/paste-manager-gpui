@@ -1,4 +1,5 @@
 mod app;
+mod clipimg;
 mod store;
 
 use std::io::{Read as _, Write as _};
@@ -138,7 +139,7 @@ fn open_panel(cx: &mut App, model: &Entity<AppModel>) {
         focus: true,
         show: true,
         kind: WindowKind::Normal,
-        is_movable: false,
+        is_movable: true,
         is_resizable: false,
         is_minimizable: false,
         window_decorations: Some(WindowDecorations::Client),

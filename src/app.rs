@@ -12,12 +12,13 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
-    Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
     Stateful, StatefulInteractiveElement as _, Styled as _, Subscription,
     UniformListScrollHandle, WeakEntity, Window, div, img, px, rgb, transparent_black,
     uniform_list,
 };
 
+use crate::clipimg::ImageClip;
 use crate::store::{Item, Kind, Store};
 use crate::{
     ClearHistory, ClosePanel, Confirm, CopyItem, DeleteItem, FilterNext, FilterPrev, FocusSearch,
@@ -177,6 +178,7 @@ pub struct AppModel {
     pub store: Store,
     pub items: Vec<Item>,
     clipboard: Option<arboard::Clipboard>,
+    image_clip: Option<ImageClip>,
     last_text: String,
     last_image_sig: String,
     tick: u32,
@@ -202,6 +204,7 @@ impl AppModel {
             store,
             items,
             clipboard,
+            image_clip: ImageClip::new(),
             last_text,
             last_image_sig: String::new(),
             tick: 0,
@@ -238,10 +241,12 @@ impl AppModel {
         }
 
         // Reading + PNG-encoding an image is expensive; sample every 3rd tick.
-        if self.tick % 3 == 0
-            && let Ok(image) = clip.get_image()
-            && let Some(png) = encode_png(image.width, image.height, &image.bytes)
-        {
+        let shot: Option<Vec<u8>> = if self.tick % 3 == 0 {
+            self.image_clip.as_ref().and_then(|clip| clip.read_png())
+        } else {
+            None
+        };
+        if let Some(png) = shot {
             let hash = hex_sha256(&png);
             if hash != self.last_image_sig {
                 self.last_image_sig = hash;
@@ -286,12 +291,6 @@ impl AppModel {
     }
 }
 
-fn encode_png(width: usize, height: usize, rgba: &[u8]) -> Option<Vec<u8>> {
-    let img = image::RgbaImage::from_raw(width as u32, height as u32, rgba.to_vec())?;
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(out.into_inner())
-}
 
 /* ------------------------------- view ------------------------------- */
 
@@ -344,31 +343,6 @@ impl ClipboardView {
             this.clamp(cx);
             cx.notify();
         });
-
-        // Close when the panel loses focus, but only once it has been active —
-        // an override-redirect window may never report activation on some WMs.
-        cx.spawn_in(window, async move |_this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(500))
-                .await;
-            let mut was_active = false;
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
-                let active = cx.update(|window, _| window.is_window_active());
-                match active {
-                    Ok(true) => was_active = true,
-                    Ok(false) if was_active => {
-                        let _ = cx.update(|window, _| window.remove_window());
-                        break;
-                    }
-                    Ok(false) => {}
-                    Err(_) => break,
-                }
-            }
-        })
-        .detach();
 
         Self {
             model,
@@ -611,23 +585,36 @@ impl ClipboardView {
                     .flex_row()
                     .items_center()
                     .gap_2()
+                    // Title row doubles as the drag handle for the panel.
                     .child(
                         div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("粘贴板"),
+                            .id("drag-handle")
+                            .flex_1()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .cursor_move()
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.start_window_move()
+                            })
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("粘贴板"),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py(px(1.))
+                                    .rounded_full()
+                                    .bg(muted.opacity(0.12))
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(format!("{count}")),
+                            ),
                     )
-                    .child(
-                        div()
-                            .px_2()
-                            .py(px(1.))
-                            .rounded_full()
-                            .bg(muted.opacity(0.12))
-                            .text_xs()
-                            .text_color(muted)
-                            .child(format!("{count}")),
-                    )
-                    .child(div().flex_1())
                     .child(
                         action(
                             "theme",
