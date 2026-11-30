@@ -44,6 +44,14 @@ GNOME/KDE 的 Wayland 会话不允许应用注册全局快捷键，也不允许�
 | `/` | 聚焦搜索框 |
 | `Esc` | 关闭面板 |
 
+## 系统托盘
+
+常驻状态栏图标（StatusNotifierItem），左键唤出/收起面板，菜单：
+
+- 打开面板 / 清空历史 / 退出
+
+GNOME 需要 AppIndicator 支持（Ubuntu 默认带 `ubuntu-appindicators` 扩展）；桌面没有 SNI 宿主时托盘自动跳过，只打一行日志，其余功能不受影响。
+
 ## 打包 AppImage
 
 ```bash

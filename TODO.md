@@ -47,7 +47,7 @@
 - [x] 打开时定位到当前活动窗口底部中央（`xdotool`，Wayland 回退屏幕中央）
 - [x] 粘贴：写剪贴板 → 关窗 → 150ms 后 `xdotool key ctrl+v`（Wayland 下退化为“复制 + 关窗”）
 - [x] 失焦自动关闭（轮询 `is_window_active`，带 500ms 宽限，从未激活过则不关）
-- [ ] 系统托盘图标 + 右键菜单（Open / Clear / Quit）
+- [x] 系统托盘图标 + 右键菜单（Open / Clear / Quit）：`ksni`（StatusNotifierItem），菜单点击复用 IPC 命令通道
 - [ ] Wayland 原生全局快捷键（xdg-desktop-portal GlobalShortcuts）
 - [ ] Wayland 弹窗定位/置顶（合成器不允许，需 LayerShell 方案）
 
@@ -65,6 +65,8 @@
 - 图片缩略图在 render 里按需读 blob，条目多时首帧可能变慢，后续加内存缓存。
 
 ## 进度日志
+
+- 2026-11-30 系统托盘：新增 `ksni` 依赖，`spawn_tray` 注册 StatusNotifierItem（图标取 `appimage/paste-manager-gpui.png` 缩到 64px 转 ARGB32），菜单项「打开面板 / 清空历史 / 退出」通过同一个 mpsc 命令通道驱动；主循环新增 `clear` / `quit` 命令。验证：AppImage 实例以 `org.kde.StatusNotifierItem-<pid>-1` 出现在 `org.kde.StatusNotifierWatcher`，Title/Menu/IconPixmap 可查，`dbusmenu.GetLayout` 返回三项；用临时库经 socket 发 `clear`（4 条 → 0）与 `quit`（进程退出）确认命令通道生效。
 
 - 2026-11-30 打包 AppImage：`appimage/build.sh`（自动下载 appimagetool + type2 runtime，捆绑 6 个非 glibc 库，生成 AppRun）；产物 19MB，实测可挂载启动、`--toggle` 单实例收发正常、捆绑库确实从挂载点加载。
 - 2026-11-30 初始化项目与 TODO；完成数据层 + 剪贴板采集 + 主界面 + 热键/定位/粘贴/失焦关闭的初版实现；`cargo test` 5/5 通过，`cargo build` 通过，进程在 Wayland 下可启动、`--toggle` IPC 可用。

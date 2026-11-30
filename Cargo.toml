@@ -9,5 +9,6 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 global-hotkey = "0.10.0"
 gpui-kit = "0.11.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+ksni = { version = "0.3.8", features = ["blocking"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 sha2 = "0.10"

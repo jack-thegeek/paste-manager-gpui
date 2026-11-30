@@ -191,9 +191,13 @@ fn send_command(cmd: &str) -> bool {
 }
 
 /// Unix socket listener; every connection tells the running instance what to do.
-fn spawn_ipc_listener() -> std::sync::mpsc::Receiver<String> {
+fn spawn_ipc_listener() -> (
+    std::sync::mpsc::Sender<String>,
+    std::sync::mpsc::Receiver<String>,
+) {
     let (tx, rx) = std::sync::mpsc::channel();
     let path = socket_path();
+    let sender = tx.clone();
     std::thread::spawn(move || {
         let bind = |path: &std::path::Path| std::os::unix::net::UnixListener::bind(path);
         let listener = match bind(&path) {
@@ -215,12 +219,95 @@ fn spawn_ipc_listener() -> std::sync::mpsc::Receiver<String> {
             let n = stream.read(&mut buf).unwrap_or(0);
             let cmd = String::from_utf8_lossy(&buf[..n]).to_string();
             let cmd = if cmd.is_empty() { "toggle".to_string() } else { cmd };
-            if tx.send(cmd).is_err() {
+            if sender.send(cmd).is_err() {
                 break;
             }
         }
     });
-    rx
+    (tx, rx)
+}
+
+/* -------------------------------- tray -------------------------------- */
+
+/// StatusNotifierItem in the system tray; menu items are sent as commands down
+/// the same channel the hotkey/IPC loop already polls.
+fn spawn_tray(tx: std::sync::mpsc::Sender<String>) {
+    use ksni::blocking::TrayMethods as _;
+    use ksni::menu::StandardItem;
+    use std::sync::LazyLock;
+
+    struct PasteTray {
+        tx: std::sync::mpsc::Sender<String>,
+    }
+
+    fn command(label: &str, cmd: &str) -> ksni::MenuItem<PasteTray> {
+        let (label, cmd) = (label.to_string(), cmd.to_string());
+        StandardItem {
+            label,
+            activate: Box::new(move |tray: &mut PasteTray| {
+                let _ = tray.tx.send(cmd.clone());
+            }),
+            ..Default::default()
+        }
+        .into()
+    }
+
+    impl ksni::Tray for PasteTray {
+        fn id(&self) -> String {
+            "paste-manager-gpui".into()
+        }
+
+        fn title(&self) -> String {
+            "粘贴板管理器".into()
+        }
+
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            static ICON: LazyLock<ksni::Icon> = LazyLock::new(|| {
+                let img = image::load_from_memory_with_format(
+                    include_bytes!("../appimage/paste-manager-gpui.png"),
+                    image::ImageFormat::Png,
+                )
+                .expect("打包图标")
+                .to_rgba8();
+                // Tray draws at ~16-32px; a 256px pixmap is wasted D-Bus traffic.
+                let img = image::imageops::resize(
+                    &img,
+                    64,
+                    64,
+                    image::imageops::FilterType::Lanczos3,
+                );
+                let mut data = img.into_raw();
+                for pixel in data.chunks_exact_mut(4) {
+                    pixel.rotate_right(1); // rgba -> argb32 (network byte order)
+                }
+                ksni::Icon {
+                    width: 64,
+                    height: 64,
+                    data,
+                }
+            });
+            vec![ICON.clone()]
+        }
+
+        fn activate(&mut self, _x: i32, _y: i32) {
+            let _ = self.tx.send("toggle".into());
+        }
+
+        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+            vec![
+                command("打开面板", "toggle"),
+                command("清空历史", "clear"),
+                ksni::MenuItem::Separator,
+                command("退出", "quit"),
+            ]
+        }
+    }
+
+    match (PasteTray { tx }).spawn() {
+        // Keep the handle alive; dropping it shuts the tray down.
+        Ok(handle) => std::mem::forget(handle),
+        Err(e) => eprintln!("[paste] 系统托盘不可用: {e}"),
+    }
 }
 
 fn spawn_hotkey_listener(
@@ -269,6 +356,11 @@ fn spawn_hotkey_listener(
                         open_panel(cx, &model);
                     }
                 }
+                "clear" => model.update(cx, |m, cx| {
+                    let _ = m.store.clear_unpinned();
+                    m.reload(cx);
+                }),
+                "quit" => cx.quit(),
                 _ => toggle_panel(cx, &model),
             });
         }
@@ -292,7 +384,8 @@ fn main() {
             bind_keys(cx);
 
             let model = cx.new(AppModel::new);
-            let ipc = spawn_ipc_listener();
+            let (tx, ipc) = spawn_ipc_listener();
+            spawn_tray(tx);
             spawn_hotkey_listener(cx, model.clone(), ipc);
             open_panel(cx, &model);
         });
