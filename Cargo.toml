@@ -1,0 +1,13 @@
+[package]
+name = "paste-manager-gpui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+arboard = "3"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+global-hotkey = "0.10.0"
+gpui-kit = "0.11.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+sha2 = "0.10"

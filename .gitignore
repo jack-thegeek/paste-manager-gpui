@@ -1,0 +1,6 @@
+/target/
+/dist/
+/appimage/AppDir/
+/appimage/.tools/
+*.log
+.DS_Store

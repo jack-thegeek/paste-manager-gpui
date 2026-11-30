@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Paste Manager
+Name[zh_CN]=粘贴板管理
+Comment=Clipboard history with tray-free popup panel
+Comment[zh_CN]=粘贴板历史，Shift+Ctrl+X 唤出
+Exec=paste-manager-gpui
+Icon=paste-manager-gpui
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;paste;history;
+StartupWMClass=paste-manager-gpui

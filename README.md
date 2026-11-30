@@ -1,0 +1,77 @@
+# Paste Manager · GPUI
+
+用 [GPUI Kit](https://gpui-kit.com/zh-CN/)（Rust）重写的粘贴板管理器，对齐 Electron 版 `../paste-manager` 的功能。
+进度与待办见 [TODO.md](TODO.md)。
+
+## 运行
+
+```bash
+# Ubuntu / Debian 系统依赖（一次性）
+sudo apt-get install -y libfontconfig-dev libfreetype-dev libxkbcommon-dev \
+  libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
+  libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+
+cargo run --release
+```
+
+依赖 `xdotool` 用于「定位到当前窗口」「置顶/不占任务栏」和「模拟 Ctrl+V」，缺失时退化为只复制：
+`sudo apt install xdotool`。
+
+### Wayland（当前桌面）
+
+GNOME/KDE 的 Wayland 会话不允许应用注册全局快捷键，也不允许模拟按键。用系统自定义快捷键调用单实例 IPC：
+
+```bash
+# 命令填（路径按实际构建/安装位置）
+/home/jackson/workplace/paste-manager-gpui/target/release/paste-manager-gpui --toggle
+```
+
+- GNOME：设置 → 键盘 → 键盘快捷键 → 自定义快捷键 → 新增，绑定 `Shift+Ctrl+X`。
+- 面板里点条目 = 复制并关窗，接着自己按 `Ctrl+V` 粘贴。
+- `--toggle` 需要主进程已在运行（登录自启或手动启动一次）。
+
+## 快捷键
+
+| 按键 | 作用 |
+|---|---|
+| `Shift+Ctrl+X` | 唤出 / 收起面板（全局） |
+| `↑` `↓` | 移动选中 |
+| `Enter` | 复制并粘贴到原来的窗口 |
+| `Ctrl+C` | 仅复制 |
+| `P` | 置顶 / 取消置顶 |
+| `Del` / `Backspace` | 删除（搜索框聚焦时不生效） |
+| `←` `→` | 切换分类 |
+| `/` | 聚焦搜索框 |
+| `Esc` | 关闭面板 |
+
+## 打包 AppImage
+
+```bash
+cargo build --release
+./appimage/build.sh          # → dist/PasteManager-x86_64.AppImage
+```
+
+脚本会自动下载 `appimagetool` 与 type2 runtime（缓存在 `appimage/.tools/`），
+把 `libxcb` / `libxkbcommon` 系列一起打进包内，并生成 `AppRun` / `.desktop` / 图标。
+
+运行：
+
+```bash
+./dist/PasteManager-x86_64.AppImage            # 前台
+./dist/PasteManager-x86_64.AppImage --toggle   # 唤出/收起已运行实例
+```
+
+仍然依赖宿主机提供：glibc、Vulkan 驱动、Wayland/X11 客户端库（`libwayland-client`、
+`libvulkan`，运行时 dlopen）。换发行版若报缺库，先装这两个再试。
+
+## 数据
+
+- 历史库：`$XDG_DATA_HOME/paste-manager/paste.db`（默认 `~/.local/share/paste-manager/paste.db`），
+  表结构与 Electron 版一致，可直接覆盖迁移。
+- 可用 `PASTE_MANAGER_DB=/path/to/paste.db` 指定库文件。
+- 主题偏好存在同目录的 `theme` 文件。
+
+## 已知限制
+
+- 全局快捷键依赖 X11；Wayland 下需 xdg-desktop-portal GlobalShortcuts（未实现）。
+- gpui 没有窗口 `hide` / `always-on-top` API：面板关闭即销毁，置顶通过 `xdotool windowstate --add above` 交给窗口管理器。
