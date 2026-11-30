@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, Theme, ThemeMode,
-    button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
     scroll::{Scrollbar, ScrollbarMode},
 };
@@ -14,8 +13,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
     Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle,
-    WeakEntity, Window, div, img, px, rgb, uniform_list,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription,
+    UniformListScrollHandle, WeakEntity, Window, div, img, px, rgb, transparent_black,
+    uniform_list,
 };
 
 use crate::store::{Item, Kind, Store};
@@ -540,7 +540,26 @@ impl ClipboardView {
     fn header(&self, count: usize, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
         let (primary, primary_fg) = (theme.primary, theme.primary_foreground);
-        let (muted, fg, border) = (theme.muted_foreground, theme.foreground, theme.border);
+        let (muted, fg, border, accent) = (
+            theme.muted_foreground,
+            theme.foreground,
+            theme.border,
+            theme.accent,
+        );
+
+        // Text button; the library's Button hardcodes an arrow cursor.
+        let action = |id: &'static str, label: &'static str| -> Stateful<Div> {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .px_3()
+                .py(px(5.))
+                .rounded(px(8.))
+                .text_sm()
+                .text_color(muted)
+                .hover(move |d| d.bg(accent).text_color(fg))
+                .child(label)
+        };
 
         // Segmented control: a tinted track with a solid pill for the active tab.
         let mut tabs = div()
@@ -559,6 +578,7 @@ impl ClipboardView {
             tabs = tabs.child(
                 div()
                     .id(("tab", i))
+                    .cursor_pointer()
                     .px_3()
                     .py(px(5.))
                     .rounded(px(9.))
@@ -609,26 +629,26 @@ impl ClipboardView {
                     )
                     .child(div().flex_1())
                     .child(
-                        Button::new("theme")
-                            .ghost()
-                            .label(if cx.theme().mode.is_dark() { "亮色" } else { "暗色" })
-                            .on_click(cx.listener(|_, _, _, cx| toggle_theme(cx))),
+                        action(
+                            "theme",
+                            if cx.theme().mode.is_dark() {
+                                "亮色"
+                            } else {
+                                "暗色"
+                            },
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| toggle_theme(cx))),
                     )
                     .child(
-                        Button::new("clear")
-                            .ghost()
-                            .label("清空")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.model.update(cx, |m, cx| {
-                                    let _ = m.store.clear_unpinned();
-                                    m.reload(cx);
-                                });
-                            })),
+                        action("clear", "清空").on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| {
+                                let _ = m.store.clear_unpinned();
+                                m.reload(cx);
+                            });
+                        })),
                     )
                     .child(
-                        Button::new("close")
-                            .ghost()
-                            .label("×")
+                        action("close", "×")
                             .on_click(cx.listener(|_, _, window, _| window.remove_window())),
                     ),
             )
@@ -714,6 +734,7 @@ fn render_row(
 
     let pin = div()
         .id(("pin", row))
+        .cursor_pointer()
         .w(px(24.))
         .h(px(28.))
         .flex()
@@ -758,20 +779,24 @@ fn render_row(
     }
     content = content.child(div().text_xs().text_color(muted).child(time));
 
-    let content = content.id(("open", row)).on_click({
-        let this = this.clone();
-        move |_, window, cx| {
-            this.update(cx, |this, cx| {
-                this.selected = row;
-                if let Some(item) = this.item_at(cx, row) {
-                    this.copy_and_close(&item, window, cx);
-                }
-            })
-        }
-    });
+    let content = content
+        .id(("open", row))
+        .cursor_pointer()
+        .on_click({
+            let this = this.clone();
+            move |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    this.selected = row;
+                    if let Some(item) = this.item_at(cx, row) {
+                        this.copy_and_close(&item, window, cx);
+                    }
+                })
+            }
+        });
 
     let del = div()
         .id(("del", row))
+        .cursor_pointer()
         .w(px(28.))
         .h(px(28.))
         .flex()
@@ -877,27 +902,41 @@ impl Render for ClipboardView {
                                 .relative()
                                 .size_full()
                                 .child(
-                                    uniform_list("history", visible.len(), move |range, _window, cx| {
-                                        range
-                                            .map(|row| {
-                                                let idx = visible[row];
-                                                let item = model.read(cx).items[idx].clone();
-                                                render_row(
-                                                    &this, &model, &item, row, row == selected,
-                                                    cx,
-                                                )
-                                                .into_any_element()
-                                            })
-                                            .collect()
-                                    })
-                                    .track_scroll(&scroll)
-                                    .h_full(),
+                                    // Leave a gutter so the scrollbar never covers the
+                                    // delete button at the end of a row.
+                                    div().size_full().pr(px(16.)).child(
+                                        uniform_list(
+                                            "history",
+                                            visible.len(),
+                                            move |range, _window, cx| {
+                                                range
+                                                    .map(|row| {
+                                                        let idx = visible[row];
+                                                        let item =
+                                                            model.read(cx).items[idx].clone();
+                                                        render_row(
+                                                            &this, &model, &item, row,
+                                                            row == selected, cx,
+                                                        )
+                                                        .into_any_element()
+                                                    })
+                                                    .collect()
+                                            },
+                                        )
+                                        .track_scroll(&scroll)
+                                        .h_full(),
+                                    ),
                                 )
                                 // Always visible so it can be grabbed, not only found by hover.
                                 .child(
                                     div().absolute().inset_0().child(
                                         Scrollbar::vertical(&scroll)
                                             .mode(ScrollbarMode::Always)
+                                            .styles(|s| {
+                                                s.track(|t| t.bg(transparent_black()))
+                                                    .track_hover(|t| t.bg(transparent_black()))
+                                                    .track_active(|t| t.bg(transparent_black()))
+                                            })
                                             .viewport_from_layout(),
                                     ),
                                 ),
