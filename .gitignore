@@ -1,4 +1,5 @@
 /target/
+/.codegraph/
 /dist/
 /appimage/AppDir/
 /appimage/.tools/
