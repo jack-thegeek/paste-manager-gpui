@@ -14,8 +14,11 @@ sudo apt-get install -y libfontconfig-dev libfreetype-dev libxkbcommon-dev \
 cargo run --release
 ```
 
-依赖 `xdotool` 用于「定位到当前窗口」「置顶/不占任务栏」和「模拟 Ctrl+V」，缺失时退化为只复制：
+依赖 `xdotool` 用于「定位到当前窗口」和「置顶/不占任务栏」，缺失时退化为屏幕中央、不置顶：
 `sudo apt install xdotool`。
+
+点击条目或按 `Enter` 只做两件事：写入剪贴板 + 关闭面板，粘贴由你自己按 `Ctrl+V`。
+（Wayland 下进程自己是 Wayland 客户端，模拟按键会打进别的窗口，所以不做。）
 
 ### Wayland（当前桌面）
 
@@ -27,7 +30,6 @@ GNOME/KDE 的 Wayland 会话不允许应用注册全局快捷键，也不允许�
 ```
 
 - GNOME：设置 → 键盘 → 键盘快捷键 → 自定义快捷键 → 新增，绑定 `Shift+Ctrl+X`。
-- 面板里点条目 = 复制并关窗，接着自己按 `Ctrl+V` 粘贴。
 - `--toggle` 需要主进程已在运行（登录自启或手动启动一次）。
 
 ## 快捷键
@@ -36,7 +38,7 @@ GNOME/KDE 的 Wayland 会话不允许应用注册全局快捷键，也不允许�
 |---|---|
 | `Shift+Ctrl+X` | 唤出 / 收起面板（全局） |
 | `↑` `↓` | 移动选中 |
-| `Enter` | 复制并粘贴到原来的窗口 |
+| `Enter` | 复制并关闭面板 |
 | `Ctrl+C` | 仅复制 |
 | `P` | 置顶 / 取消置顶 |
 | `Del` / `Backspace` | 删除（搜索框聚焦时不生效） |

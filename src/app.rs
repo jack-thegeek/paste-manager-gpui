@@ -24,7 +24,6 @@ use crate::{
 };
 
 const POLL_MS: u64 = 400;
-const PASTE_DELAY_MS: u64 = 150;
 
 fn now_ms() -> i64 {
     chrono::Local::now().timestamp_millis()
@@ -69,15 +68,6 @@ pub fn toggle_theme(cx: &mut App) {
     };
     Theme::change(next, None, cx);
     let _ = std::fs::write(theme_path(), if next.is_dark() { "dark" } else { "light" });
-}
-
-fn send_ctrl_v() {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    let _ = std::process::Command::new("xdotool")
-        .args(["key", "--clearmodifiers", "ctrl+v"])
-        .status();
 }
 
 /* ------------------------------- model ------------------------------- */
@@ -365,13 +355,11 @@ impl ClipboardView {
         }
     }
 
-    fn paste(&mut self, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
+    /// Copy the item and close the panel; pasting is left to the user's own
+    /// Ctrl+V, which is the only way that works under Wayland.
+    fn copy_and_close(&mut self, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
         self.copy(item, cx);
         window.remove_window();
-        std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_millis(PASTE_DELAY_MS));
-            send_ctrl_v();
-        });
     }
 
     fn delete(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -400,7 +388,7 @@ impl ClipboardView {
 
     fn on_confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(item) = self.item_at(cx, self.selected) {
-            self.paste(&item, window, cx);
+            self.copy_and_close(&item, window, cx);
         }
     }
 
@@ -596,7 +584,7 @@ fn render_row(
             this.update(cx, |this, cx| {
                 this.selected = row;
                 if let Some(item) = this.item_at(cx, row) {
-                    this.paste(&item, window, cx);
+                    this.copy_and_close(&item, window, cx);
                 }
             })
         }

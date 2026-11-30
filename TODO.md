@@ -31,7 +31,7 @@
 - [x] 分类标签：全部 / 文本 / 图片 / 置顶
 - [x] 历史列表（`uniform_list` 虚拟滚动，固定行高 56px）
 - [x] 选中高亮、↑↓ 移动、自动滚动到可见
-- [x] 单击/Enter = 复制并尝试粘贴；Ctrl+C = 仅复制
+- [x] 单击/Enter = 复制并关闭面板；Ctrl+C = 仅复制（不模拟粘贴）
 - [x] `P` 置顶、`Del` 删除、`/` 聚焦搜索、`←→` 切分类、`Esc` 关闭
 - [x] 清空历史按钮、亮/暗主题切换（记忆到 `theme` 文件）
 - [x] 图片条目显示缩略图
@@ -45,7 +45,7 @@
 - [x] 全局快捷键 `Shift+Ctrl+X`（`global-hotkey`，X11 有效），再按一次收起
 - [x] **单实例 + IPC**：`paste-manager-gpui --toggle` 通过 `$XDG_RUNTIME_DIR/paste-manager-gpui.sock` 通知已运行实例收起/唤出（Wayland 下由系统自定义快捷键调用）
 - [x] 打开时定位到当前活动窗口底部中央（`xdotool`，Wayland 回退屏幕中央）
-- [x] 粘贴：写剪贴板 → 关窗 → 150ms 后 `xdotool key ctrl+v`（Wayland 下退化为“复制 + 关窗”）
+- [x] 粘贴：写剪贴板 → 关窗，由用户自己按 Ctrl+V（原 150ms `xdotool key ctrl+v` 已移除：Wayland 下按键会落到别的窗口）
 - [x] 失焦自动关闭（轮询 `is_window_active`，带 500ms 宽限，从未激活过则不关）
 - [x] 系统托盘图标 + 右键菜单（Open / Clear / Quit）：`ksni`（StatusNotifierItem），菜单点击复用 IPC 命令通道
 - [ ] Wayland 原生全局快捷键（xdg-desktop-portal GlobalShortcuts）
@@ -61,10 +61,12 @@
 ## 已知取舍 / 待办说明
 
 - GPUI 无窗口 `hide` / `always-on-top` API：面板关闭即销毁（状态在 AppModel 里，重开无感）；置顶靠 WM 提示。
-- 当前会话是 Wayland（GNOME）：内置全局快捷键与 xdotool 定位/粘贴都不生效，已用 `--toggle` 兜底，见 README。
+- 当前会话是 Wayland（GNOME）：内置全局快捷键与 xdotool 定位都不生效，已用 `--toggle` 兜底，见 README。
 - 图片缩略图在 render 里按需读 blob，条目多时首帧可能变慢，后续加内存缓存。
 
 ## 进度日志
+
+- 2026-11-30 移除“点击/Enter 自动粘贴”：删掉 `send_ctrl_v`、`PASTE_DELAY_MS`，`paste()` 改名 `copy_and_close()`（只写剪贴板 + 关窗）。验证：`cargo build` 通过（debug + release），全文无 `xdotool key ctrl+v` 调用。
 
 - 2026-11-30 系统托盘：新增 `ksni` 依赖，`spawn_tray` 注册 StatusNotifierItem（图标取 `appimage/paste-manager-gpui.png` 缩到 64px 转 ARGB32），菜单项「打开面板 / 清空历史 / 退出」通过同一个 mpsc 命令通道驱动；主循环新增 `clear` / `quit` 命令。验证：AppImage 实例以 `org.kde.StatusNotifierItem-<pid>-1` 出现在 `org.kde.StatusNotifierWatcher`，Title/Menu/IconPixmap 可查，`dbusmenu.GetLayout` 返回三项；用临时库经 socket 发 `clear`（4 条 → 0）与 `quit`（进程退出）确认命令通道生效。
 
