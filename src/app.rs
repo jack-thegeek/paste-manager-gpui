@@ -8,13 +8,14 @@ use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, Theme, ThemeMode,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
+    scroll::{Scrollbar, ScrollbarMode},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Image,
-    ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
+    Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle,
-    WeakEntity, Window, div, img, px, uniform_list,
+    WeakEntity, Window, div, img, px, rgb, uniform_list,
 };
 
 use crate::store::{Item, Kind, Store};
@@ -67,7 +68,107 @@ pub fn toggle_theme(cx: &mut App) {
         ThemeMode::Dark
     };
     Theme::change(next, None, cx);
+    apply_palette(cx);
     let _ = std::fs::write(theme_path(), if next.is_dark() { "dark" } else { "light" });
+}
+
+fn tint(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+
+/// Repaints the built-in theme in the app's light green palette. Run it after
+/// every [`Theme::change`], which loads the registered colors over these.
+pub fn apply_palette(cx: &mut App) {
+    let dark = Theme::global(cx).mode.is_dark();
+    Theme::update(cx, |theme| {
+        // Round the window frame itself, or the square root surface behind the
+        // panel shows through at the corners.
+        theme.window_radius = px(20.);
+        let c = &mut theme.colors;
+        let (bg, fg, border, muted, muted_fg) = if dark {
+            (0x101C16, 0xDCEEE2, 0x2A4436, 0x182A21, 0x9BB8A5)
+        } else {
+            (0xF2FAF4, 0x17281D, 0xCFE7D6, 0xE4F3E8, 0x5F7C69)
+        };
+        let (primary, primary_hover, primary_active, primary_fg) = if dark {
+            (0x63C68E, 0x74D49D, 0x52B07B, 0x08130C)
+        } else {
+            (0x45A46F, 0x52B47D, 0x3B9062, 0xFFFFFF)
+        };
+        let (input, selection, list_hover, list_active) = if dark {
+            (0x35543F, 0x2E6B49, 0x1E3327, 0x26452F)
+        } else {
+            (0xBFDCC8, 0xB6E3C4, 0xE7F6EB, 0xD6F0DE)
+        };
+        let (scrollbar, thumb, thumb_hover) = if dark {
+            (0x16281E, 0x40614D, 0x4E745C)
+        } else {
+            (0xE4F3E8, 0x9ACFAE, 0x7EBE96)
+        };
+
+        c.background = tint(bg);
+        c.foreground = tint(fg);
+        c.border = tint(border);
+        c.window_border = tint(border);
+        c.muted = tint(muted);
+        c.muted_foreground = tint(muted_fg);
+
+        c.primary = tint(primary);
+        c.primary_hover = tint(primary_hover);
+        c.primary_active = tint(primary_active);
+        c.primary_foreground = tint(primary_fg);
+        c.button_primary = tint(primary);
+        c.button_primary_hover = tint(primary_hover);
+        c.button_primary_active = tint(primary_active);
+        c.button_primary_foreground = tint(primary_fg);
+        c.ring = tint(primary);
+        c.caret = tint(primary);
+
+        c.secondary = tint(muted);
+        c.secondary_hover = tint(list_hover);
+        c.secondary_active = tint(list_active);
+        c.secondary_foreground = tint(muted_fg);
+        c.accent = tint(list_active);
+        c.accent_foreground = tint(fg);
+        c.button = tint(bg);
+        c.button_hover = tint(list_hover);
+        c.button_active = tint(list_active);
+        c.button_foreground = tint(fg);
+        c.popover = tint(bg);
+        c.popover_foreground = tint(fg);
+
+        c.input = tint(input);
+        c.selection = tint(selection);
+        c.list = tint(bg);
+        c.list_even = tint(bg);
+        c.list_head = tint(muted);
+        c.list_hover = tint(list_hover);
+        c.list_active = tint(list_active);
+        c.list_active_border = tint(primary);
+        c.list_highlight_foreground = tint(primary);
+        c.tab = tint(muted);
+        c.tab_active = tint(list_active);
+        c.tab_active_foreground = tint(fg);
+        c.tab_foreground = tint(muted_fg);
+        c.tab_bar = tint(muted);
+        c.tab_bar_segmented = tint(muted);
+        c.title_bar = tint(bg);
+        c.status_bar = tint(bg);
+        c.group_box = tint(muted);
+        c.group_box_foreground = tint(fg);
+        c.skeleton = tint(muted);
+
+        c.success = tint(primary);
+        c.success_hover = tint(primary_hover);
+        c.success_active = tint(primary_active);
+        c.success_foreground = tint(primary_fg);
+        c.green = tint(primary);
+        c.green_light = tint(thumb);
+
+        c.scrollbar = tint(scrollbar);
+        c.scrollbar_thumb = tint(thumb);
+        c.scrollbar_thumb_hover = tint(thumb_hover);
+    });
 }
 
 /* ------------------------------- model ------------------------------- */
@@ -772,18 +873,34 @@ impl Render for ClipboardView {
                     .overflow_hidden()
                     .when(has_items, |d| {
                         d.child(
-                            uniform_list("history", visible.len(), move |range, _window, cx| {
-                                range
-                                    .map(|row| {
-                                        let idx = visible[row];
-                                        let item = model.read(cx).items[idx].clone();
-                                        render_row(&this, &model, &item, row, row == selected, cx)
-                                            .into_any_element()
+                            div()
+                                .relative()
+                                .size_full()
+                                .child(
+                                    uniform_list("history", visible.len(), move |range, _window, cx| {
+                                        range
+                                            .map(|row| {
+                                                let idx = visible[row];
+                                                let item = model.read(cx).items[idx].clone();
+                                                render_row(
+                                                    &this, &model, &item, row, row == selected,
+                                                    cx,
+                                                )
+                                                .into_any_element()
+                                            })
+                                            .collect()
                                     })
-                                    .collect()
-                            })
-                            .track_scroll(&scroll)
-                            .h_full(),
+                                    .track_scroll(&scroll)
+                                    .h_full(),
+                                )
+                                // Always visible so it can be grabbed, not only found by hover.
+                                .child(
+                                    div().absolute().inset_0().child(
+                                        Scrollbar::vertical(&scroll)
+                                            .mode(ScrollbarMode::Always)
+                                            .viewport_from_layout(),
+                                    ),
+                                ),
                         )
                     })
                     .when(!has_items, |d| {

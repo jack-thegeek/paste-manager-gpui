@@ -5,7 +5,7 @@ use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use app::{AppModel, ClipboardView, load_theme};
+use app::{AppModel, ClipboardView, apply_palette, load_theme};
 use gpui_kit::component::Theme;
 use gpui_kit::*;
 
@@ -381,6 +381,7 @@ fn main() {
         .run(|cx: &mut App| {
             gpui_kit::init(cx);
             Theme::change(load_theme(), None, cx);
+            apply_palette(cx);
             bind_keys(cx);
 
             let model = cx.new(AppModel::new);
