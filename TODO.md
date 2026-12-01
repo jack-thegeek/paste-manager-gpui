@@ -32,7 +32,7 @@
 - [x] 历史列表（`uniform_list` 虚拟滚动，固定行高 56px）
 - [x] 选中高亮、↑↓ 移动、自动滚动到可见
 - [x] 单击/Enter = 复制并关闭面板；Ctrl+C = 仅复制（不模拟粘贴）
-- [x] `P` 置顶、`Del` 删除、`/` 聚焦搜索、`←→` 切分类、`Esc` 关闭
+- [x] `P` 置顶、`Del` 删除、`←→` 切分类、`Esc` 关闭（`/` 聚焦搜索已移除）
 - [x] 清空历史按钮、亮/暗主题切换（记忆到 `theme` 文件）
 - [x] 图片条目显示缩略图
 - [ ] 置顶项拖拽排序（旧版用 SortableJS）
@@ -41,15 +41,16 @@
 ## 4. 窗口与系统集成
 
 - [x] 无边框面板（`WindowDecorations::Client` + 透明背景 + 圆角）
-- [x] 置顶 / 不占任务栏：打开后 `xdotool windowstate --add above --add skip_taskbar`（仅 X11 生效）
+- [ ] 置顶 / 不占任务栏：原来那行 `xdotool windowstate` 是错命令（xdotool 无此命令，一直没生效），已删；面板只靠焦点置顶
 - [x] 全局快捷键 `Shift+Ctrl+X`（`global-hotkey`，X11 有效），再按一次收起
 - [x] **单实例 + IPC**：`paste-manager-gpui --toggle` 通过 `$XDG_RUNTIME_DIR/paste-manager-gpui.sock` 通知已运行实例收起/唤出（Wayland 下由系统自定义快捷键调用）
-- [x] 打开时定位到当前活动窗口底部中央（`xdotool`，Wayland 回退屏幕中央）
+- [x] 打开时定位到工作区右上角（`_NET_WORKAREA` + `xdotool windowmove`；Mutter 不听客户端建窗时的坐标）
 - [x] 粘贴：写剪贴板 → 关窗，由用户自己按 Ctrl+V（原 150ms `xdotool key ctrl+v` 已移除：Wayland 下按键会落到别的窗口）
 - [x] 失焦自动关闭（轮询 `is_window_active`，带 500ms 宽限，从未激活过则不关）
 - [x] 系统托盘图标 + 右键菜单（Open / Clear / Quit）：`ksni`（StatusNotifierItem），菜单点击复用 IPC 命令通道
+- [x] 托盘中键单击 → 直接开面板（`secondary_activate`）。GNOME appindicator 把左键单击固定给菜单、只有双击发 `Activate`，所以一次点击开面板只能走中键
 - [ ] Wayland 原生全局快捷键（xdg-desktop-portal GlobalShortcuts）
-- [ ] Wayland 弹窗定位/置顶（合成器不允许，需 LayerShell 方案）
+- [ ] Wayland 弹窗定位/置顶（合成器不允许，需 LayerShell 方案）→ 已用「面板窗口走 XWayland」绕过
 
 ## 5. 打包与迁移
 
@@ -65,6 +66,10 @@
 - 图片缩略图在 render 里按需读 blob，条目多时首帧可能变慢，后续加内存缓存。
 
 ## 进度日志
+
+- 2026-12-01 面板改到右上角：`panel_bounds` 改读 `xprop -root _NET_WORKAREA`（0,32,3840,989）算右上角，删掉「贴在活动窗口底部」的逻辑；因为 gpui 的 Wayland 窗口会把 origin 清零、Mutter 也不听 X11 建窗坐标，所以 ① `Application::with_windowing` 只把 wayland_display 清掉（走 XWayland，剪贴板本来就是 arboard/X11）② 开窗后按 PID 找到窗口再 `xdotool windowmove` 到目标点（`xdotool search` 会把后续参数当搜索模式，必须分两条命令）。验证：实例窗口几何 = `X=3304 Y=48 W=520 H=700`（3840-520-16, 32+16），关闭再开仍落在同一位置。顺手删掉一直没生效的 `xdotool windowstate`（xdotool 无此命令），以及「贴活动窗口底部」的 `active_window_geometry`。
+
+- 2026-12-01 托盘单击行为：查了 GNOME `ubuntu-appindicators` 源码（`indicatorStatusIcon.js` `vfunc_button_press_event`），左键单击 = 延迟双击间隔后 `menu.toggle()`，右键也走同一个 `menu.toggle()`，只有双击才调用 `Activate`——协议层无法区分左右键。因此新增 `PasteTray::secondary_activate`（中键 → `toggle`），顶栏一次点击开面板走中键；双击左键仍然开面板。验证：`cargo check` 通过；运行实例 introspect 确认 `SecondaryActivate` 方法已暴露。
 
 - 2026-11-30 重做面板 UI：520×700、20px 圆角；标题行（标题 + 条数徽标 + 主题/清空/关闭）、大号搜索框、胶囊分段筛选（选中实心 primary）；列表改为 68px 卡片行（左选中竖条、圆角 hover、正文 14px + 时间 12px、缩略图 76×44）；页脚改为 kbd 胶囊提示；空态有副标题。验证：X11 后端实例截图（浅色/深色/含图片行），`cargo build --release` 通过，AppImage 在 Wayland 下启动、托盘注册正常。
 

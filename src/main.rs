@@ -18,7 +18,6 @@ actions!([
     DeleteItem,
     TogglePin,
     ClosePanel,
-    FocusSearch,
     FilterNext,
     FilterPrev,
     ClearHistory,
@@ -44,7 +43,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-c", CopyItem, PANEL),
         KeyBinding::new("left", FilterPrev, PANEL),
         KeyBinding::new("right", FilterNext, PANEL),
-        KeyBinding::new("/", FocusSearch, PANEL),
         // While the search box is focused, arrows / Enter / Esc still drive the
         // panel; typing everything else goes to the input as usual.
         KeyBinding::new("up", SelectPrev, INPUT),
@@ -70,66 +68,79 @@ mod tests {
 
 /* --------------------------- window geometry --------------------------- */
 
-/// Geometry of the focused window, via xdotool. `None` when unavailable
-/// (Wayland, or xdotool not installed).
-fn active_window_geometry() -> Option<(f32, f32, f32, f32)> {
-    let out = std::process::Command::new("xdotool")
-        .args(["getactivewindow", "getwindowgeometry", "--shell"])
+/// Usable screen area (top bar and dock excluded) from `_NET_WORKAREA`, as
+/// `(x, y, width)`. `None` when xprop is unavailable.
+fn work_area() -> Option<(f32, f32, f32)> {
+    let out = std::process::Command::new("xprop")
+        .args(["-root", "-notype", "_NET_WORKAREA"])
         .output()
         .ok()?;
-    if !out.status.success() {
-        return None;
-    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut fields = text
+        .split('=')
+        .nth(1)?
+        .split(',')
+        .map(|f| f.trim().parse::<f32>().ok());
+    Some((fields.next()??, fields.next()??, fields.next()??))
+}
+
+/// Monitors as `(x, y, width, height)`, from `xrandr --listmonitors`.
+fn monitors() -> Vec<(f32, f32, f32, f32)> {
+    let Ok(out) = std::process::Command::new("xrandr")
+        .arg("--listmonitors")
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            // ` 0: +*HDMI-1 1920/600x1080/330+0+0  HDMI-1`
+            let (size, offset) = line.split_whitespace().nth(2)?.split_once('+')?;
+            let (width, height) = size.split_once('x')?;
+            let (x, y) = offset.split_once('+')?;
+            Some((
+                x.parse().ok()?,
+                y.parse().ok()?,
+                width.split('/').next()?.parse().ok()?,
+                height.split('/').next()?.parse().ok()?,
+            ))
+        })
+        .collect()
+}
+
+/// Screen coordinates of the pointer, via xdotool. `None` when unavailable.
+fn pointer() -> Option<(f32, f32)> {
+    let out = std::process::Command::new("xdotool")
+        .args(["getmouselocation", "--shell"])
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let field = |key: &str| {
         text.lines()
             .find_map(|l| l.strip_prefix(key)?.parse::<f32>().ok())
     };
-    let (x, y, w, h) = (
-        field("X=")?,
-        field("Y=")?,
-        field("WIDTH=")?,
-        field("HEIGHT=")?,
-    );
-    (w > 0.0 && h > 0.0).then_some((x, y, w, h))
+    Some((field("X=")?, field("Y=")?))
 }
 
-fn panel_bounds(cx: &App) -> Bounds<Pixels> {
-    let target = active_window_geometry();
-    let displays = cx.displays();
+/// The panel is a tray popup, so it hangs off the top-right corner of the
+/// monitor the tray icon sits on — the one under the pointer when it was
+/// clicked — just below the top bar. Returns `(left, right, y)`.
+fn panel_anchor() -> (f32, f32, f32) {
+    let found = monitors();
+    let under_pointer = pointer().and_then(|(x, y)| {
+        found
+            .iter()
+            .copied()
+            .find(|(mx, my, mw, mh)| x >= *mx && x <= mx + mw && y >= *my && y <= my + mh)
+    });
+    let (mx, my, mw, _) = under_pointer
+        .or_else(|| found.first().copied())
+        .unwrap_or((0.0, 0.0, PANEL_W, PANEL_H));
 
-    let display = displays
-        .iter()
-        .find(|d| {
-            let b = d.bounds();
-            let Some((x, y, w, h)) = target else {
-                return false;
-            };
-            let (cx0, cy0) = (x + w / 2.0, y + h / 2.0);
-            cx0 >= f32::from(b.origin.x)
-                && cx0 <= f32::from(b.origin.x) + f32::from(b.size.width)
-                && cy0 >= f32::from(b.origin.y)
-                && cy0 <= f32::from(b.origin.y) + f32::from(b.size.height)
-        })
-        .or_else(|| displays.first());
-
-    let Some(display) = display else {
-        return Bounds::new(point(px(0.), px(0.)), size(px(PANEL_W), px(PANEL_H)));
-    };
-    let area = display.bounds();
-    let (ax, ay) = (f32::from(area.origin.x), f32::from(area.origin.y));
-    let (aw, ah) = (f32::from(area.size.width), f32::from(area.size.height));
-
-    // Prefer the bottom-center of the focused window (where the caret usually
-    // is); fall back to the screen center.
-    let (mut x, mut y) = match target {
-        Some((tx, ty, tw, th)) => (tx + tw / 2.0 - PANEL_W / 2.0, ty + th - PANEL_H - 12.0),
-        None => (ax + aw / 2.0 - PANEL_W / 2.0, ay + ah / 2.0 - PANEL_H / 2.0),
-    };
-    x = x.clamp(ax, ax + aw - PANEL_W);
-    y = y.clamp(ay, ay + ah - PANEL_H);
-
-    Bounds::new(point(px(x), px(y)), size(px(PANEL_W), px(PANEL_H)))
+    // 顶栏高度取 `_NET_WORKAREA` 的 y 偏移，免得面板压住顶栏图标。
+    let top_bar = work_area().map(|(_, y, _)| y).unwrap_or(0.0);
+    (mx, mx + mw, my + top_bar + 8.0)
 }
 
 /* ------------------------------ windows ------------------------------ */
@@ -150,8 +161,12 @@ fn toggle_panel(cx: &mut App, model: &Entity<AppModel>) {
 }
 
 fn open_panel(cx: &mut App, model: &Entity<AppModel>) {
+    let (left, right, top) = panel_anchor();
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(panel_bounds(cx))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(right - PANEL_W - 16.0), px(top)),
+            size(px(PANEL_W), px(PANEL_H)),
+        ))),
         titlebar: None,
         focus: true,
         show: true,
@@ -171,22 +186,44 @@ fn open_panel(cx: &mut App, model: &Entity<AppModel>) {
         window.focus(&handle, cx);
         view
     });
-    // gpui has no always-on-top / skip-taskbar API; ask the WM over X11.
-    let pid = std::process::id().to_string();
+    // Mutter 不听客户端建窗时给的坐标（窗口会被居中），所以开窗后自己挪过去。
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        let _ = std::process::Command::new("xdotool")
-            .args([
-                "search",
-                "--pid",
-                &pid,
-                "windowstate",
-                "--add",
-                "above",
-                "--add",
-                "skip_taskbar",
-            ])
-            .output();
+        // `xdotool search` 会把它后面的参数当成搜索模式，所以先取窗口 id，
+        // 再逐条下发命令。
+        let pid = std::process::id().to_string();
+        let mut ids = String::new();
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(60));
+            ids = String::from_utf8_lossy(
+                &std::process::Command::new("xdotool")
+                    .args(["search", "--pid", &pid])
+                    .output()
+                    .map(|o| o.stdout)
+                    .unwrap_or_default(),
+            )
+            .into_owned();
+            if !ids.trim().is_empty() {
+                break;
+            }
+        }
+        for id in ids.split_whitespace() {
+            // 实际窗口可能比 PANEL_W 宽（gpui 启动态 560x740），按实测宽度贴边。
+            let width = std::process::Command::new("xdotool")
+                .args(["getwindowgeometry", "--shell", id])
+                .output()
+                .ok()
+                .and_then(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .find_map(|l| l.strip_prefix("WIDTH=")?.parse::<f32>().ok())
+                })
+                .unwrap_or(PANEL_W);
+            let x = (right - width - 16.0).max(left).round().to_string();
+            let y = top.round().to_string();
+            let _ = std::process::Command::new("xdotool")
+                .args(["windowmove", id, &x, &y])
+                .output();
+        }
     });
 }
 
@@ -311,6 +348,12 @@ fn spawn_tray(tx: std::sync::mpsc::Sender<String>) {
             let _ = self.tx.send("toggle".into());
         }
 
+        // GNOME 的 appindicator 扩展把左键单击固定给菜单（双击才发 Activate），
+        // 中键才直达 SecondaryActivate；这是顶栏一次点击打开面板的唯一通路。
+        fn secondary_activate(&mut self, _x: i32, _y: i32) {
+            let _ = self.tx.send("toggle".into());
+        }
+
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
             vec![
                 command("打开面板", "toggle"),
@@ -393,7 +436,16 @@ fn main() {
         return;
     }
 
+    // 面板窗口走 XWayland：Wayland 下 toplevel 的位置由合成器决定（gpui 会把窗口
+    // origin 清零），只有 X11 窗口才能让 Mutter 按我们给的坐标摆到右上角。
+    // 剪贴板本来就走的 X11（arboard 没开 wayland-data-control），两者一致。
+    let mut environment = GraphicalEnvironment::detect();
+    if environment.x11_display.as_ref().is_some_and(|d| !d.is_empty()) {
+        environment.wayland_display = None;
+    }
+
     application()
+        .with_windowing(WindowingRequest::Windowed(environment))
         .with_quit_mode(QuitMode::Explicit)
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx: &mut App| {

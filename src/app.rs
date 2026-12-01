@@ -11,7 +11,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
+    App, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, Hsla,
     Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
     Stateful, StatefulInteractiveElement as _, Styled as _, Subscription,
     UniformListScrollHandle, WeakEntity, Window, div, img, px, rgb, transparent_black,
@@ -21,8 +21,8 @@ use gpui_kit::{
 use crate::clipimg::ImageClip;
 use crate::store::{Item, Kind, Store};
 use crate::{
-    ClearHistory, ClosePanel, Confirm, CopyItem, DeleteItem, FilterNext, FilterPrev, FocusSearch,
-    SelectNext, SelectPrev, TogglePin, ToggleTheme,
+    ClearHistory, ClosePanel, Confirm, CopyItem, DeleteItem, FilterNext, FilterPrev, SelectNext,
+    SelectPrev, TogglePin, ToggleTheme,
 };
 
 const POLL_MS: u64 = 400;
@@ -361,10 +361,6 @@ impl ClipboardView {
         self.focus.clone()
     }
 
-    pub fn search_handle(&self, cx: &App) -> FocusHandle {
-        self.search.read(cx).focus_handle(cx)
-    }
-
     fn query(&self, cx: &App) -> String {
         self.search.read(cx).value().to_lowercase()
     }
@@ -487,10 +483,6 @@ impl ClipboardView {
 
     fn on_close(&mut self, _: &ClosePanel, window: &mut Window, _: &mut Context<Self>) {
         window.remove_window();
-    }
-
-    fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.search_handle(cx), cx);
     }
 
     fn on_filter_next(&mut self, _: &FilterNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -865,7 +857,6 @@ impl Render for ClipboardView {
             .on_action(cx.listener(Self::on_delete))
             .on_action(cx.listener(Self::on_toggle_pin))
             .on_action(cx.listener(Self::on_close))
-            .on_action(cx.listener(Self::on_focus_search))
             .on_action(cx.listener(Self::on_filter_next))
             .on_action(cx.listener(Self::on_filter_prev))
             .on_action(cx.listener(Self::on_toggle_theme))

@@ -14,7 +14,7 @@ sudo apt-get install -y libfontconfig-dev libfreetype-dev libxkbcommon-dev \
 cargo run --release
 ```
 
-依赖 `xdotool` 用于「定位到当前窗口」和「置顶/不占任务栏」，缺失时退化为屏幕中央、不置顶：
+依赖 `xdotool` 把面板摆到工作区右上角（Mutter 不听客户端建窗坐标），缺失时位置交给窗口管理器：
 `sudo apt install xdotool`。
 
 点击条目或按 `Enter` 只做两件事：写入剪贴板 + 关闭面板，粘贴由你自己按 `Ctrl+V`。
@@ -43,12 +43,11 @@ GNOME/KDE 的 Wayland 会话不允许应用注册全局快捷键，也不允许�
 | `P` | 置顶 / 取消置顶 |
 | `Del` / `Backspace` | 删除（搜索框聚焦时不生效） |
 | `←` `→` | 切换分类 |
-| `/` | 聚焦搜索框 |
 | `Esc` | 关闭面板 |
 
 ## 系统托盘
 
-常驻状态栏图标（StatusNotifierItem），左键唤出/收起面板，菜单：
+常驻状态栏图标（StatusNotifierItem），唤出/收起面板：GNOME 下左键单击是菜单，**双击左键或中键单击**才直接开面板（扩展写死，单击必然走菜单）；右键是菜单：
 
 - 打开面板 / 清空历史 / 退出
 
@@ -84,4 +83,6 @@ cargo build --release
 ## 已知限制
 
 - 全局快捷键依赖 X11；Wayland 下需 xdg-desktop-portal GlobalShortcuts（未实现）。
-- gpui 没有窗口 `hide` / `always-on-top` API：面板关闭即销毁，置顶通过 `xdotool windowstate --add above` 交给窗口管理器。
+- 面板窗口强制走 XWayland（`Application::with_windowing`）：Wayland 的 toplevel 位置由合成器决定，
+  只有 X11 窗口才能被摆到右上角。副作用是输入法走 XIM（ibus/fcitx 都支持），非整数缩放屏可能发虚。
+- gpui 没有窗口 `hide` / `always-on-top` API：面板关闭即销毁，置顶只能靠焦点（alt-tab 顺序里会出现）。
