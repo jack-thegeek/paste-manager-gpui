@@ -6,9 +6,10 @@ use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use app::{AppModel, ClipboardView, apply_palette, load_theme};
+use app::{AppModel, ClipboardView, apply_palette, db_path, load_theme};
 use gpui_kit::component::Theme;
 use gpui_kit::*;
+use store::{Kind, Store};
 
 actions!([
     SelectNext,
@@ -286,13 +287,15 @@ fn spawn_ipc_listener() -> (
 
 /// StatusNotifierItem in the system tray; menu items are sent as commands down
 /// the same channel the hotkey/IPC loop already polls.
-fn spawn_tray(tx: std::sync::mpsc::Sender<String>) {
+fn spawn_tray(tx: std::sync::mpsc::Sender<String>, store: Store) {
     use ksni::blocking::TrayMethods as _;
     use ksni::menu::StandardItem;
     use std::sync::LazyLock;
 
     struct PasteTray {
         tx: std::sync::mpsc::Sender<String>,
+        /// 只读连接，用来给菜单取最近几条历史。
+        store: Store,
     }
 
     fn command(label: &str, cmd: &str) -> ksni::MenuItem<PasteTray> {
@@ -305,6 +308,23 @@ fn spawn_tray(tx: std::sync::mpsc::Sender<String>) {
             ..Default::default()
         }
         .into()
+    }
+
+    /// 菜单一行放得下的摘要：压成单行、最多 40 字；图片补上时间以便区分。
+    fn label(item: &store::Item) -> String {
+        let mut text = item.preview.split_whitespace().collect::<Vec<_>>().join(" ");
+        if item.kind == Kind::Image {
+            if let Some(ts) = chrono::DateTime::from_timestamp_millis(item.ts) {
+                text = format!(
+                    "{text} {}",
+                    ts.with_timezone(&chrono::Local).format("%m-%d %H:%M")
+                );
+            }
+        }
+        if text.chars().count() > 40 {
+            text = text.chars().take(40).collect::<String>() + "…";
+        }
+        text
     }
 
     impl ksni::Tray for PasteTray {
@@ -355,16 +375,27 @@ fn spawn_tray(tx: std::sync::mpsc::Sender<String>) {
         }
 
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-            vec![
+            let mut menu: Vec<ksni::MenuItem<Self>> = self
+                .store
+                .recent(5)
+                .unwrap_or_default()
+                .iter()
+                .map(|item| command(&label(item), &format!("copy:{}", item.id)))
+                .collect();
+            if !menu.is_empty() {
+                menu.push(ksni::MenuItem::Separator);
+            }
+            menu.extend([
                 command("打开面板", "toggle"),
                 command("清空历史", "clear"),
                 ksni::MenuItem::Separator,
                 command("退出", "quit"),
-            ]
+            ]);
+            menu
         }
     }
 
-    match (PasteTray { tx }).spawn() {
+    match (PasteTray { tx, store }).spawn() {
         // Keep the handle alive; dropping it shuts the tray down.
         Ok(handle) => std::mem::forget(handle),
         Err(e) => eprintln!("[paste] 系统托盘不可用: {e}"),
@@ -422,6 +453,12 @@ fn spawn_hotkey_listener(
                     m.reload(cx);
                 }),
                 "quit" => cx.quit(),
+                // 托盘菜单里的历史条目。
+                other if other.starts_with("copy:") => {
+                    if let Ok(id) = other[5..].parse::<i64>() {
+                        model.update(cx, |m, _| m.copy_by_id(id));
+                    }
+                }
                 _ => toggle_panel(cx, &model),
             });
         }
@@ -456,7 +493,11 @@ fn main() {
 
             let model = cx.new(AppModel::new);
             let (tx, ipc) = spawn_ipc_listener();
-            spawn_tray(tx);
+            // 托盘自己开一条只读连接取最近几条；打不开就不放历史条目。
+            match Store::open(&db_path()) {
+                Ok(store) => spawn_tray(tx, store),
+                Err(e) => eprintln!("[paste] 托盘读不到数据库 {e:?}，菜单不含历史"),
+            }
             spawn_hotkey_listener(cx, model.clone(), ipc);
             open_panel(cx, &model);
         });

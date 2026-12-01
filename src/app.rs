@@ -274,6 +274,21 @@ impl AppModel {
         self.last_text = text.to_string();
     }
 
+    /// 复制指定条目（面板和托盘菜单共用）。
+    pub fn copy_by_id(&mut self, id: i64) {
+        let Some(item) = self.items.iter().find(|i| i.id == id).cloned() else {
+            return;
+        };
+        match item.kind {
+            Kind::Text => self.set_clipboard_text(&item.data),
+            Kind::Image => {
+                if let Some(png) = self.store.blob(id) {
+                    self.set_clipboard_png(&png);
+                }
+            }
+        }
+    }
+
     pub fn set_clipboard_png(&mut self, png: &[u8]) {
         if let Ok(decoded) =
             image::load_from_memory_with_format(png, image::ImageFormat::Png)
@@ -413,17 +428,8 @@ impl ClipboardView {
     }
 
     fn copy(&mut self, item: &Item, cx: &mut Context<Self>) {
-        match item.kind {
-            Kind::Text => {
-                let text = item.data.clone();
-                self.model.update(cx, |m, _| m.set_clipboard_text(&text));
-            }
-            Kind::Image => {
-                if let Some(png) = self.model.read(cx).store.blob(item.id) {
-                    self.model.update(cx, |m, _| m.set_clipboard_png(&png));
-                }
-            }
-        }
+        let id = item.id;
+        self.model.update(cx, |m, _| m.copy_by_id(id));
     }
 
     /// Copy the item and close the panel; pasting is left to the user's own

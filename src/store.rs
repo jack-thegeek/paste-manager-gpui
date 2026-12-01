@@ -79,11 +79,21 @@ impl Store {
     }
 
     pub fn list(&self) -> rusqlite::Result<Vec<Item>> {
+        self.list_limit(None)
+    }
+
+    /// First `n` rows in panel order (pinned first), for the tray menu.
+    pub fn recent(&self, n: i64) -> rusqlite::Result<Vec<Item>> {
+        self.list_limit(Some(n))
+    }
+
+    fn list_limit(&self, limit: Option<i64>) -> rusqlite::Result<Vec<Item>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, type, data, preview, ts, pinned FROM history
-             ORDER BY (pinned = 0) ASC, pos ASC, id DESC",
+             ORDER BY (pinned = 0) ASC, pos ASC, id DESC LIMIT ?",
         )?;
-        let rows = stmt.query_map([], |r| {
+        // SQLite 的 LIMIT -1 表示不限。
+        let rows = stmt.query_map(params![limit.unwrap_or(-1)], |r| {
             let kind = r.get::<_, String>(1)?;
             Ok(Item {
                 id: r.get(0)?,
@@ -271,6 +281,20 @@ mod tests {
         let items = s.list().unwrap();
         assert_eq!(items[0].data, "new");
         assert_eq!(items[1].data, "old");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn recent_returns_first_rows_in_panel_order() {
+        let (mut s, path) = tmp();
+        s.add_text("old", 1).unwrap();
+        s.add_text("new", 2).unwrap();
+        s.add_text("newest", 3).unwrap();
+        let recent = s.recent(2).unwrap();
+        let ids: Vec<i64> = recent.iter().map(|i| i.id).collect();
+        let top: Vec<i64> = s.list().unwrap().iter().take(2).map(|i| i.id).collect();
+        assert_eq!(ids, top);
+        assert_eq!(s.recent(0).unwrap().len(), 0);
         let _ = std::fs::remove_file(path);
     }
 

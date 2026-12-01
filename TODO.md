@@ -48,6 +48,7 @@
 - [x] 粘贴：写剪贴板 → 关窗，由用户自己按 Ctrl+V（原 150ms `xdotool key ctrl+v` 已移除：Wayland 下按键会落到别的窗口）
 - [x] 失焦自动关闭（轮询 `is_window_active`，带 500ms 宽限，从未激活过则不关）
 - [x] 系统托盘图标 + 右键菜单（Open / Clear / Quit）：`ksni`（StatusNotifierItem），菜单点击复用 IPC 命令通道
+- [x] 托盘菜单顶部放最近 5 条历史（点一条直接复制）：托盘持有一条只读 SQLite 连接，`Store::recent(5)`，点击发 `copy:<id>`
 - [x] 托盘中键单击 → 直接开面板（`secondary_activate`）。GNOME appindicator 把左键单击固定给菜单、只有双击发 `Activate`，所以一次点击开面板只能走中键
 - [ ] Wayland 原生全局快捷键（xdg-desktop-portal GlobalShortcuts）
 - [ ] Wayland 弹窗定位/置顶（合成器不允许，需 LayerShell 方案）→ 已用「面板窗口走 XWayland」绕过
@@ -66,6 +67,8 @@
 - 图片缩略图在 render 里按需读 blob，条目多时首帧可能变慢，后续加内存缓存。
 
 ## 进度日志
+
+- 2026-12-01 托盘菜单加入最近 5 条历史：`spawn_tray` 多持一条只读 `Store`（`Store::recent(n)` 复用 `list` 的查询，`LIMIT -1` 表示不限），菜单每次弹出时读库，标签压成单行最多 40 字、图片补 `MM-DD HH:MM`；点击发 `copy:<id>`，主循环新增该前缀处理，`AppModel::copy_by_id` 同时被面板的复制复用。验证：`cargo test` 7 项通过（新增 `recent_returns_first_rows_in_panel_order`）；`dbusmenu.GetLayout` 返回「5 条历史 + 分隔线 + 打开面板 / 清空历史 + 分隔线 + 退出」，标签与库中前 5 条一致；对第 2 条调 `Event(id, clicked)` 后另起进程用 arboard 读剪贴板，内容正是该条文本。
 
 - 2026-12-01 面板改到右上角：`panel_bounds` 改读 `xprop -root _NET_WORKAREA`（0,32,3840,989）算右上角，删掉「贴在活动窗口底部」的逻辑；因为 gpui 的 Wayland 窗口会把 origin 清零、Mutter 也不听 X11 建窗坐标，所以 ① `Application::with_windowing` 只把 wayland_display 清掉（走 XWayland，剪贴板本来就是 arboard/X11）② 开窗后按 PID 找到窗口再 `xdotool windowmove` 到目标点（`xdotool search` 会把后续参数当搜索模式，必须分两条命令）。验证：实例窗口几何 = `X=3304 Y=48 W=520 H=700`（3840-520-16, 32+16），关闭再开仍落在同一位置。顺手删掉一直没生效的 `xdotool windowstate`（xdotool 无此命令），以及「贴活动窗口底部」的 `active_window_geometry`。
 
